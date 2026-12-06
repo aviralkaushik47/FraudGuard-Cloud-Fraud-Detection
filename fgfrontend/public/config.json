@@ -1,0 +1,7 @@
+{
+  "proxyUrls": [
+    "http://proxy.40407952.qpc.qubcloud.uk",
+    "http://proxy2.40407952.qpc.qubcloud.uk"
+  ],
+  "requestTimeoutMs": 20000
+}

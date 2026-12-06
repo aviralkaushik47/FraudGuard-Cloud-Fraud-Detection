@@ -1,0 +1,91 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fgproxy-routes
+data:
+  routes.json: |
+    {
+      "routes": {
+        "/screen": {
+          "target": "http://fgscreeningservice:8070/screen",
+          "health_url": "http://fgscreeningservice:8070/health"
+        },
+        "/tally": {
+          "target": "http://fgcountrytally:8071/tally",
+          "health_url": "http://fgcountrytally:8071/health"
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fgproxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fgproxy
+  template:
+    metadata:
+      labels:
+        app: fgproxy
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: replace-with-registry-secret
+      containers:
+        - name: proxy
+          image: repository.qubcloud.uk:5005/replace-with-namespace/fgproxy:replace-with-commit-sha
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: QPC_STUDENT
+              value: "replace-with-student-number"
+            - name: ROUTES_FILE
+              value: /etc/fgproxy/routes.json
+            - name: UPSTREAM_TIMEOUT_SECONDS
+              value: "15"
+            - name: RELOAD_INTERVAL_SECONDS
+              value: "2"
+            - name: HEALTH_INTERVAL_SECONDS
+              value: "5"
+            - name: HEALTH_TIMEOUT_SECONDS
+              value: "2"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: routes
+              mountPath: /etc/fgproxy
+              readOnly: true
+      volumes:
+        - name: routes
+          configMap:
+            name: fgproxy-routes
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fgproxy
+spec:
+  type: ClusterIP
+  selector:
+    app: fgproxy
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

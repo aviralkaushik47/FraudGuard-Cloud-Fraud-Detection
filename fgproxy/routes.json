@@ -1,0 +1,12 @@
+{
+  "routes": {
+    "/screen": {
+      "target": "http://fgscreeningservice:8070/screen",
+      "health_url": "http://fgscreeningservice:8070/health"
+    },
+    "/tally": {
+      "target": "http://fgcountrytally:8071/tally",
+      "health_url": "http://fgcountrytally:8071/health"
+    }
+  }
+}

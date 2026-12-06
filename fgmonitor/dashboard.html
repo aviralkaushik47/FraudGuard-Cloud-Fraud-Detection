@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FraudGuard Monitor</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7fb; color: #192739; font: 15px system-ui, sans-serif; }
+    main { max-width: 1080px; margin: auto; padding: 32px 18px; }
+    h1 { margin: 0; font-size: 29px; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    header, form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+    header { justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    section { background: white; border: 1px solid #dce3ef; border-radius: 10px; padding: 18px; margin: 16px 0; }
+    button, input { font: inherit; padding: 8px 10px; border: 1px solid #b9c7da; border-radius: 6px; }
+    button { background: #15549d; color: white; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: default; }
+    label { display: grid; gap: 4px; }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #e5eaf2; }
+    th { background: #edf2fa; }
+    .pass { color: #08723d; font-weight: 650; }
+    .fail, #storage { color: #a12a18; font-weight: 650; }
+    #run-status, #history-status { color: #3c5169; min-height: 1.4em; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>FraudGuard Monitor</h1>
+    <button type="button" id="run">Run checks now</button>
+  </header>
+  <p id="run-status" aria-live="polite">Waiting for the first run…</p>
+  <p id="notification-status" aria-live="polite"></p>
+  <p id="storage" role="alert" hidden></p>
+  <section>
+    <h2>Latest run</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Check</th><th>Result</th><th>HTTP</th><th>Time (ms)</th><th>Detail</th></tr></thead>
+      <tbody id="latest"></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Saved SQLite history</h2>
+    <form id="filter">
+      <label>From <input id="from" type="datetime-local"></label>
+      <label>To <input id="to" type="datetime-local"></label>
+      <button>Filter history</button>
+      <button type="reset">Clear dates</button>
+    </form>
+    <p id="history-status" aria-live="polite"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>Time (local)</th><th>Check</th><th>Result</th><th>HTTP</th><th>Time (ms)</th><th>Detail</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+let dateFilter = '';
+let priorRun = '';
+
+function draw(bodyId, readings, showDate) {
+  const rows = readings.map(reading => {
+    const row = document.createElement('tr');
+    const values = [reading.name, reading.passed ? 'Pass' : 'Fail',
+      reading.http_status ?? '—', reading.elapsed_ms, reading.detail];
+    if (showDate) values.unshift(new Date(reading.timestamp_utc).toLocaleString());
+    for (const [index, value] of values.entries()) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      if (index === (showDate ? 2 : 1)) cell.className = reading.passed ? 'pass' : 'fail';
+      row.appendChild(cell);
+    }
+    return row;
+  });
+  byId(bodyId).replaceChildren(...rows);
+}
+
+async function loadHistory() {
+  const requestedFilter = dateFilter;
+  try {
+    const response = await fetch('/api/history' + requestedFilter);
+    const data = await response.json();
+    if (requestedFilter !== dateFilter) return;
+    if (!response.ok) throw new Error(data.error);
+    draw('history', data.readings, true);
+    byId('history-status').textContent = data.readings.length
+      ? `${data.readings.length} recent readings`
+      : 'No saved readings in this time range.';
+  } catch (error) {
+    if (requestedFilter === dateFilter) {
+      draw('history', [], true);
+      byId('history-status').textContent = error.message;
+    }
+  }
+}
+
+async function refresh() {
+  try {
+    const response = await fetch('/api/status');
+    if (!response.ok) throw new Error('Monitor status is unavailable');
+    const state = await response.json();
+    const latest = state.latest;
+    draw('latest', latest, false);
+    byId('notification-status').textContent = state.notification_status;
+    const storage = byId('storage');
+    const messages = [];
+    if (state.storage_error) messages.push(`SQLite is unavailable. ${state.queued_runs} runs queued in memory.`);
+    if (state.discarded_runs) messages.push(`${state.discarded_runs} older unsaved runs were discarded when the queue filled.`);
+    storage.textContent = messages.join(' ');
+    storage.hidden = messages.length === 0;
+    if (latest.length && latest[0].run_id !== priorRun) {
+      priorRun = latest[0].run_id;
+      const passes = latest.filter(reading => reading.passed).length;
+      byId('run-status').textContent = `${passes}/${latest.length} passed in last run. Interval: ${state.interval_seconds} s.`;
+      byId('run').disabled = false;
+      await loadHistory();
+    }
+  } catch (error) {
+    byId('run-status').textContent = error.message;
+    byId('run').disabled = false;
+  }
+}
+
+byId('run').addEventListener('click', async () => {
+  byId('run').disabled = true;
+  try {
+    const response = await fetch('/api/run', { method: 'POST', headers: {'Content-Type': 'application/json'} });
+    if (!response.ok) throw new Error('Could not request a run');
+    byId('run-status').textContent = 'Run requested…';
+  } catch (error) {
+    byId('run-status').textContent = error.message;
+    byId('run').disabled = false;
+  }
+});
+
+byId('filter').addEventListener('submit', event => {
+  event.preventDefault();
+  const dates = new URLSearchParams();
+  for (const field of ['from', 'to']) {
+    const value = byId(field).value;
+    if (value) dates.set(field, new Date(value).toISOString());
+  }
+  dateFilter = '?' + dates.toString();
+  loadHistory();
+});
+byId('filter').addEventListener('reset', () => {
+  dateFilter = '';
+  loadHistory();
+});
+
+loadHistory();
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

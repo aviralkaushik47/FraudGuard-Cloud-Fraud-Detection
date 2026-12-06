@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    field.cattle.io/description: Back-up proxy if the primary proxy fails
+  name: fgproxy-backup
+  namespace: test-cloud1
+spec:
+  rules:
+    - host: proxy2.40407952.qpc.qubcloud.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: fgproxy-backup
+                port:
+                  number: 8080
+            path: /
+            pathType: Prefix

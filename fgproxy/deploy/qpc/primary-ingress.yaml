@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fgproxy
+  namespace: test-cloud1
+spec:
+  rules:
+    - host: proxy.40407952.qpc.qubcloud.uk
+      http:
+        paths:
+          - backend:
+              service:
+                name: fgproxy
+                port:
+                  number: 8080
+            path: /
+            pathType: Prefix

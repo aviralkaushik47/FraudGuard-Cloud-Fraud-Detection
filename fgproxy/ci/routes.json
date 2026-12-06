@@ -1,0 +1,12 @@
+{
+  "routes": {
+    "/screen": {
+      "target": "http://backend:8090/screen",
+      "health_url": "http://backend:8090/health"
+    },
+    "/tally": {
+      "target": "http://backend:8090/tally",
+      "health_url": "http://backend:8090/health"
+    }
+  }
+}
